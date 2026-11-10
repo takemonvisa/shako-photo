@@ -14,6 +14,13 @@ input[type=text],input[type=date],input[type=time]{width:100%;font-size:18px;pad
 .msg{padding:12px;border-radius:8px;margin-top:10px;font-size:17px;display:none}
 .err{background:#ffebee;color:#b71c1c}.ok{background:#e8f5e9;color:#1b5e20;font-size:22px;text-align:center}
 .note{font-size:14px;color:#555}
+#kindbox{display:flex;gap:8px}
+.kbtn{flex:1;font-size:22px;font-weight:bold;padding:14px 6px;border:3px solid #bbb;border-radius:12px;background:#fff;color:#444;line-height:1.3}
+.kbtn span{display:block;font-size:13px;font-weight:normal}
+.kbtn.sel-ou{border-color:#1565c0;background:#e3f2fd;color:#0d47a1}
+.kbtn.sel-fuku{border-color:#e65100;background:#fff3e0;color:#bf360c}
+.warn{background:#fff3cd;color:#7a4b00;border:2px solid #e0a800;border-radius:8px;padding:10px;margin-top:10px;font-size:16px;text-align:left}
+.sub{background:#fff;color:#1b5e20;border:2px solid #2e7d32;font-size:16px}
 </style><title>現場記録</title></head><body><div class="wrap">
 <h1 id="title"></h1>
 <div class="card" id="main">
@@ -23,6 +30,7 @@ input[type=text],input[type=date],input[type=time]{width:100%;font-size:18px;pad
 <label>お客様名</label><input type="text" id="name">
 <div id="f_uke" style="display:none"><label>受付日</label><input type="date" id="uketsuke"><label>交付日（受付票に書いてある日）</label><input type="date" id="koufu"></div>
 <div id="f_nouhin" style="display:none"><label>納品先の担当者名</label><input type="text" id="tantou" value="伊東"><label>納品日</label><input type="date" id="nouhinDate"><label>納品時刻</label><input type="time" id="nouhinTime"></div>
+<div id="f_kind" style="display:none"><label>どのレタパですか（必ず選んでください）</label><div id="kindbox"><button type="button" class="kbtn" id="k_ou">往路<span>外注先へ書類を送るレタパ</span></button><button type="button" class="kbtn" id="k_fuku">復路<span>返信用（ガリバー宛）</span></button></div></div>
 <div id="f_track" style="display:none"><label id="trackLabel">追跡番号（写真が使えないときだけ手入力）</label><input type="text" id="tracking" inputmode="numeric"></div>
 <input type="file" id="file" accept="image/*" style="display:none">
 <button class="btn photo" id="pick" type="button">📷 写真を撮る／選ぶ</button>
@@ -30,7 +38,7 @@ input[type=text],input[type=date],input[type=time]{width:100%;font-size:18px;pad
 <div class="msg err" id="err"></div>
 <button class="btn send" id="send" type="button" disabled>送信する</button>
 </div>
-<div class="msg ok" id="done">✓ 送信できました<br><span style="font-size:15px">このページは閉じて大丈夫です</span></div>
+<div class="msg ok" id="done"><div id="donemsg">✓ 送信できました</div><div id="donewarn" class="warn" style="display:none"></div><div id="donesub" style="font-size:15px">このページは閉じて大丈夫です</div><button class="btn photo" id="again" type="button" style="font-size:18px;display:none"></button></div>
 </div>
 <script>
 var GAS_URL="https://script.google.com/macros/s/AKfycbysODh739EQsx-ok026mPylaCqP5dLD1ts8PABv4Da0b5ZkSaIeRKtj4rPg6qTmN-OsZA/exec";
@@ -42,12 +50,26 @@ var CFG={
  nouhin:{title:"③ 納品を記録する",note:"レタパ番号と許可証が一緒に写るように撮ってください。",photo:true,track:"レタパ追跡番号（わかれば）"},
  soufu:{title:"④ 外注に納品する（レタパ番号）",note:"レターパックの「お問い合わせ番号」が読めるように撮ってください。",photo:true,track:"追跡番号（写真が使えないときだけ手入力）"}
 };
-var cfg=CFG[INIT.t]; var photoB64=null, photoMime="image/jpeg";
+var cfg=CFG[INIT.t]; var photoB64=null, photoMime="image/jpeg"; var kind=null;   // kind: soufu(④)では "ou"（往）／"fuku"（復）。選ぶまで送信できない
+var KTITLE={ou:"④ 往路のレタパ番号を送る",fuku:"④ 復路（返信用）のレタパ番号を送る"};
 function $(i){return document.getElementById(i)}
 function pad(n){return (n<10?"0":"")+n}
 function today(){var d=new Date();return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate())}
 function nowTime(){var d=new Date();return pad(d.getHours())+":"+pad(d.getMinutes())}
 function showErr(m){var e=$("err");e.textContent=m;e.style.display=m?"block":"none"}
+function refreshSend(){
+ var soufu=INIT.t==="soufu";
+ var okPhoto=!!photoB64||INIT.t==="nouhin"||(soufu&&$("tracking").value.replace(/[^0-9]/g,"").length>=12);
+ var okKind=!soufu||kind!==null;
+ $("send").disabled=!(okPhoto&&okKind);
+ if(soufu){$("send").textContent=kind===null?"往路か復路を選んでください":(kind==="fuku"?"復路として送信する":"往路として送信する")}
+ else{$("send").textContent="送信する"}
+}
+function setKind(k){
+ kind=k;$("k_ou").className="kbtn"+(k==="ou"?" sel-ou":"");$("k_fuku").className="kbtn"+(k==="fuku"?" sel-fuku":"");
+ if(KTITLE[k]){$("title").textContent=KTITLE[k];$("title").style.color=(k==="fuku"?"#bf360c":"#0d47a1")}
+ refreshSend();
+}
 if(!cfg){$("title").textContent="QRを読み直してください";$("main").style.display="none"}else{
  $("title").textContent=cfg.title;$("note").textContent=cfg.note;
  $("chassis").value=INIT.c||"";$("police").value=INIT.p||"";$("name").value=INIT.n||"";
@@ -57,6 +79,7 @@ if(!cfg){$("title").textContent="QRを読み直してください";$("main").sty
   $("send").disabled=false;$("pick").textContent="📷 写真を撮る／選ぶ（なくても送れます）";
   $("note").textContent="写真は任意です。撮る場合は、レタパ番号と許可証が一緒に写るように撮ってください。"}
  if(cfg.track){$("f_track").style.display="block";$("trackLabel").textContent=cfg.track}
+ if(INIT.t==="soufu"){$("f_kind").style.display="block";$("k_ou").onclick=function(){setKind("ou")};$("k_fuku").onclick=function(){setKind("fuku")};$("tracking").oninput=refreshSend;refreshSend()}
 }
 $("pick").onclick=function(){$("file").click()};
 $("file").onchange=function(){
@@ -67,21 +90,32 @@ $("file").onchange=function(){
   var cv=document.createElement("canvas");cv.width=Math.round(w*s);cv.height=Math.round(h*s);
   cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
   var d=cv.toDataURL("image/jpeg",0.85);photoB64=d.split(",")[1];photoMime="image/jpeg";
-  $("pv").src=d;$("pv").style.display="block";$("pick").textContent="📷 撮り直す／選び直す";$("send").disabled=false;URL.revokeObjectURL(url)};
+  $("pv").src=d;$("pv").style.display="block";$("pick").textContent="📷 撮り直す／選び直す";refreshSend();URL.revokeObjectURL(url)};
  img.onerror=function(){
   var r=new FileReader();r.onload=function(){var d=String(r.result);photoB64=d.split(",")[1];photoMime=f.type||"image/jpeg";
-   $("pv").style.display="none";$("pick").textContent="📷 撮り直す／選び直す（選択済み）";$("send").disabled=false};r.readAsDataURL(f)};
+   $("pv").style.display="none";$("pick").textContent="📷 撮り直す／選び直す（選択済み）";refreshSend()};r.readAsDataURL(f)};
  img.src=url};
 $("send").onclick=function(){
  showErr("");
  var p={t:INIT.t,chassis:$("chassis").value,police:$("police").value,name:$("name").value,photo:photoB64,mime:photoMime,
-  uketsuke:$("uketsuke").value,koufu:$("koufu").value,tantou:$("tantou").value,nouhinDate:$("nouhinDate").value,nouhinTime:$("nouhinTime").value,tracking:$("tracking").value};
- $("send").disabled=true;$("send").textContent="送信中…（そのままお待ちください）";
+  uketsuke:$("uketsuke").value,koufu:$("koufu").value,tantou:$("tantou").value,nouhinDate:$("nouhinDate").value,nouhinTime:$("nouhinTime").value,tracking:$("tracking").value,kind:(INIT.t==="soufu"&&kind==="fuku")?"fuku":""};
+ var sentKind=kind; $("send").disabled=true;$("send").textContent="送信中…（そのままお待ちください）";
  var ctl=new AbortController();var tm=setTimeout(function(){ctl.abort()},120000);
  fetch(GAS_URL,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify(p),signal:ctl.signal,credentials:"omit"})
  .then(function(r){return r.json()})
  .then(function(j){clearTimeout(tm);
-  if(j&&j.ok){$("main").style.display="none";$("done").style.display="block";window.scrollTo(0,0)}
-  else{showErr("送信できませんでした："+(j&&j.error?j.error:"不明なエラー"));$("send").disabled=false;$("send").textContent="送信する"}})
- .catch(function(e){clearTimeout(tm);showErr("送信できませんでした。電波を確認して、もう一度「送信する」を押してください。");$("send").disabled=false;$("send").textContent="送信する"});};
+  if(j&&j.ok){$("main").style.display="none";$("done").style.display="block";window.scrollTo(0,0);showDone(sentKind,j)}
+  else{showErr("送信できませんでした："+(j&&j.error?j.error:"不明なエラー"));refreshSend()}})
+ .catch(function(e){clearTimeout(tm);showErr("送信できませんでした。電波を確認して、もう一度「送信する」を押してください。");refreshSend()});};
+function showDone(sent,j){
+ var w=$("donewarn");w.style.display="none";w.textContent="";var ag=$("again");ag.style.display="none";
+ if(INIT.t!=="soufu"){$("donemsg").textContent="✓ 送信できました";return}
+ $("donemsg").textContent=(sent==="fuku"?"✓ 復路（返信用）として送信しました":"✓ 往路として送信しました");
+ // サーバー（Apps Script）が古いと、復を送っても往として記録される。応答の kind で確認する
+ if(sent==="fuku"&&j.kind!=="復"){w.style.display="block";w.textContent="⚠️ 復路として記録されたことを確認できませんでした。サーバー側が古い可能性があります。受注管理（AO列／AJ列）を必ず確認してください。"}
+ var other=(sent==="fuku"?"ou":"fuku");
+ ag.textContent=(other==="fuku"?"続けて 復路（返信用レタパ）を撮る":"続けて 往路のレタパも撮る");ag.className="btn photo";ag.style.display="block";
+ ag.onclick=function(){photoB64=null;$("pv").style.display="none";$("file").value="";$("tracking").value="";$("pick").textContent="📷 写真を撮る／選ぶ";$("done").style.display="none";$("main").style.display="block";showErr("");setKind(other);window.scrollTo(0,0)};
+ $("donesub").textContent="これで終わりなら、このページは閉じて大丈夫です";
+}
 </script></body></html>
