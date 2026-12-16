@@ -1,0 +1,129 @@
+<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>状況一覧</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:-apple-system,"Hiragino Sans",sans-serif;background:#f4f6f8;color:#1a1a1a;font-size:17px}
+.wrap{max-width:640px;margin:0 auto;padding:12px}
+h1{font-size:21px;margin:4px 0 8px}
+.card{background:#fff;border-radius:12px;padding:12px;margin-bottom:10px;box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.small{font-size:13px;color:#666}
+input[type=password],input[type=search]{width:100%;font-size:19px;padding:12px;border:2px solid #1565c0;border-radius:10px;background:#fff}
+.btn{display:block;width:100%;font-size:18px;font-weight:bold;padding:14px;border:0;border-radius:12px;margin-top:10px;color:#fff;background:#2e7d32;text-align:center;text-decoration:none}
+.btn.sub{background:#607d8b;font-size:15px;padding:9px;margin-top:8px}
+.msg{padding:10px;border-radius:8px;margin-top:8px;display:none}.err{background:#ffebee;color:#b71c1c}
+.sync{padding:10px 12px;border-radius:10px;font-weight:bold;margin-bottom:10px;font-size:16px}
+.sync.ok{background:#e8f5e9;color:#1b5e20}.sync.stale{background:#d32f2f;color:#fff;font-size:18px}
+.flag{display:inline-block;padding:3px 10px;border-radius:6px;font-weight:bold;color:#fff;font-size:15px;margin-bottom:6px}
+.flag.call{background:#d32f2f}.flag.chk{background:#ef6c00}
+.row{border-left:6px solid #ccc}.row.call{border-left-color:#d32f2f}.row.chk{border-left-color:#ef6c00}
+.nm{font-size:20px;font-weight:bold}.v4{font-size:18px;color:#37474f;margin-left:8px}
+.saki{margin-top:6px;font-size:16px}
+.tel{display:block;margin-top:6px;font-size:22px;font-weight:bold;padding:12px;border-radius:10px;text-align:center;color:#fff;background:#2e7d32;text-decoration:none}
+.row.call .tel{background:#d32f2f}
+.notel{margin-top:6px;color:#b71c1c;font-weight:bold}
+.dates{margin-top:8px;font-size:15px;line-height:1.7;color:#333}
+.dates b{color:#000}
+.tabs{display:flex;gap:8px;margin:8px 0}
+.tabs button{flex:1;font-size:15px;padding:9px;border:1px solid #90a4ae;border-radius:10px;background:#fff;color:#37474f}
+.tabs button.on{background:#37474f;color:#fff}
+</style></head><body><div class="wrap">
+<h1>状況一覧</h1>
+
+<div id="login" class="card" style="display:none">
+<div>合言葉を入れてください（この端末に1回だけ保存されます）</div>
+<input type="password" id="pw" autocomplete="off">
+<div id="lerr" class="msg err"></div>
+<button class="btn" id="loginBtn" type="button">入る</button>
+</div>
+
+<div id="app" style="display:none">
+<div id="sync" class="sync ok">読み込み中…</div>
+<input type="search" id="q" placeholder="お客様名の一部 or 車台の下4桁" autocomplete="off" autocapitalize="off">
+<div class="tabs"><button id="tabFlag" class="on" type="button">要確認だけ</button><button id="tabAll" type="button">全件</button></div>
+<div id="err" class="msg err"></div>
+<div id="list"></div>
+<button class="btn sub" id="reload" type="button">最新を読み込む</button>
+<button class="btn sub" id="logout" type="button">この端末の合言葉を消す</button>
+</div>
+</div>
+<script>
+var API="https://script.google.com/macros/s/AKfycbysODh739EQsx-ok026mPylaCqP5dLD1ts8PABv4Da0b5ZkSaIeRKtj4rPg6qTmN-OsZA/exec";
+var KEY="kakunin_pass_v1", PASS="";   // ガリバー確認メール・銀行照合と同じ合言葉・同じ保存場所
+var STALE_HOURS=10;
+var DATA=null, MODE="flag";           // データはこの画面の中だけに持つ（端末には保存しない）
+function $(i){return document.getElementById(i)}
+function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]})}
+function getPass(){try{return localStorage.getItem(KEY)||""}catch(e){return ""}}
+function setPass(v){try{if(v)localStorage.setItem(KEY,v);else localStorage.removeItem(KEY)}catch(e){}}
+function showErr(m){var e=$("err");e.textContent=m||"";e.style.display=m?"block":"none"}
+function norm(s){return String(s==null?"":s).normalize("NFKC").toLowerCase().replace(/[\s　]+/g,"")}
+function digits(s){return String(s||"").normalize("NFKC").replace(/[^0-9+]/g,"")}
+
+function call(op){
+  var body=JSON.stringify({action:"jokyoview",pass:PASS,op:op});
+  return fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:body,redirect:"follow"})
+    .then(function(r){return r.json()})
+    .then(function(j){if(!j.ok){var e=new Error(j.error==="auth"?"合言葉が違います":j.error==="locked"?"間違いが続いたため、しばらく受け付けません（10分ほど待ってください）":(j.error||"エラー"));e.auth=(j.error==="auth");throw e}return j.data})}
+
+function start(){
+  PASS=getPass();
+  if(!PASS){$("login").style.display="block";$("app").style.display="none";return}
+  $("login").style.display="none";$("app").style.display="block";load();
+}
+function load(){
+  showErr("");$("sync").className="sync ok";$("sync").textContent="読み込み中…";
+  call("list").then(function(d){DATA=d;renderSync();render()}).catch(function(e){
+    if(e.auth){setPass("");$("app").style.display="none";$("login").style.display="block";var le=$("lerr");le.textContent="合言葉が違います";le.style.display="block"}
+    else{$("sync").className="sync stale";$("sync").textContent="⚠ 読み込めませんでした";showErr(e&&e.message?e.message:String(e))}
+  });
+}
+function renderSync(){
+  var s=$("sync");
+  if(!DATA||!DATA.syncedAt){s.className="sync stale";s.textContent="⚠ まだ同期されていません";return}
+  var h=(Date.now()-DATA.syncedAt)/3600000;
+  var ago=h<1?Math.max(1,Math.round(h*60))+"分前":(Math.floor(h*10)/10)+"時間前";
+  if(h>STALE_HOURS){s.className="sync stale";s.textContent="⚠ 最終同期 "+DATA.syncedText+"（"+ago+"）。同期が止まっていて、古い内容かもしれません"}
+  else{s.className="sync ok";s.textContent="最終同期 "+DATA.syncedText+"（"+ago+"）"}
+}
+// 列: 0氏名 1下4桁 2署 3外注先 4電話 5依頼日 6交付予定日 7許可証受領 8納品 9要確認
+function cardHtml(r){
+  var cls=r[9]==="外注に確認"?"call":r[9]==="納品確認"?"chk":"";
+  var h='<div class="card row '+cls+'">';
+  if(cls)h+='<span class="flag '+cls+'">'+esc(r[9])+'</span><br>';
+  h+='<span class="nm">'+esc(r[0])+'</span><span class="v4">'+esc(r[1])+'</span><span class="small">　'+esc(r[2])+'</span>';
+  h+='<div class="saki">'+(r[3]==="自社"?"自社で処理":"外注先：<b>"+esc(r[3])+"</b>")+'</div>';
+  if(r[3]!=="自社"){
+    var d=digits(r[4]);
+    if(r[4]&&r[4]!=="電話未登録"&&d)h+='<a class="tel" href="tel:'+esc(d)+'">📞 '+esc(r[4])+'</a>';
+    else h+='<div class="notel">電話未登録（外注先マスタに登録してください）</div>';
+  }
+  h+='<div class="dates">依頼 <b>'+esc(r[5]||"―")+'</b>　交付予定 <b>'+esc(r[6]||"―")+'</b><br>許可証受領 <b>'+esc(r[7]||"―")+'</b>　納品 <b>'+esc(r[8]||"―")+'</b></div>';
+  return h+'</div>';
+}
+function render(){
+  var box=$("list");
+  if(!DATA){box.innerHTML="";return}
+  var q=norm($("q").value);
+  var rows=DATA.rows.filter(function(r){
+    if(q)return norm(r[0]).indexOf(q)>=0||norm(r[1]).indexOf(q)>=0;
+    return MODE==="all"||r[9]==="外注に確認"||r[9]==="納品確認";
+  });
+  var head=q?("該当 "+rows.length+"件"):(MODE==="all"?("全件 "+rows.length+"件（直近60日）"):("要確認 "+rows.length+"件"));
+  var html='<div class="small" style="margin:6px 2px">'+head+'</div>';
+  if(!rows.length)html+='<div class="card">'+(q?"該当なし。名前の一部か、下4桁で探してください。":"要確認はありません。")+'</div>';
+  rows.slice(0,200).forEach(function(r){html+=cardHtml(r)});
+  box.innerHTML=html;
+}
+function setMode(m){MODE=m;$("tabFlag").className=m==="flag"?"on":"";$("tabAll").className=m==="all"?"on":"";render()}
+
+$("loginBtn").onclick=function(){var v=$("pw").value.trim();if(!v)return;setPass(v);$("lerr").style.display="none";start()};
+$("logout").onclick=function(){setPass("");location.reload()};
+$("reload").onclick=load;
+$("q").oninput=render;
+$("tabFlag").onclick=function(){setMode("flag")};
+$("tabAll").onclick=function(){setMode("all")};
+document.addEventListener("visibilitychange",function(){if(!document.hidden&&PASS&&DATA)load()});   // 開き直した時に最新へ
+start();
+</script></body></html>
